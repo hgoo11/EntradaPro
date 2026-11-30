@@ -106,6 +106,8 @@
 		.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px 12px; } .field.full { grid-column:1/-1; }
 		.field label { display:block; margin-bottom:6px; font-size:11px; font-weight:700; }
 		.field input,.field select { width:100%; height:39px; padding:0 10px; border:1px solid var(--line); border-radius:6px; outline:none; background:white; }
+		.print-option { display:flex; align-items:center; gap:9px; margin-top:16px; color:#46534b; font-size:12px; cursor:pointer; }
+		.print-option input { width:16px; height:16px; margin:0; accent-color:var(--green); }
 		.form-actions { display:flex; justify-content:end; gap:8px; margin-top:20px; }
 		.ticket { text-align:center; } .ticket-event { margin-bottom:5px; color:var(--green); font-size:10px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }
 		.ticket h3 { margin:0 0 4px; font:600 22px 'Space Grotesk',sans-serif; } .ticket-email { margin-bottom:18px; color:var(--muted); font-size:12px; }
@@ -126,6 +128,20 @@
 			.scan-layout { grid-template-columns:1fr; } .scanner-frame { min-height:270px; margin:12px; } .report-grid { grid-template-columns:1fr; } .search { width:135px; }
 		}
 		@media (max-width:400px) { .metrics { grid-template-columns:1fr 1fr; } .metric { padding:12px; } .metric-top { font-size:10px; } .metric-symbol { width:26px; height:26px; } .page-heading { gap:8px; } .button.primary .button-label { display:none; } .form-grid { grid-template-columns:1fr; } .field.full { grid-column:auto; } }
+		@media print {
+			@page { size:A5 portrait; margin:12mm; }
+			body { background:#fff!important; }
+			.app,.toast,.modal-head,.ticket-email,.ticket-actions { display:none!important; }
+			.modal-backdrop,.modal-backdrop.open { position:static; inset:auto; display:block!important; padding:0; background:#fff; backdrop-filter:none; }
+			.modal { width:100%; max-height:none; overflow:visible; border-radius:0; box-shadow:none; }
+			.modal-body.ticket { padding:0; }
+			.ticket { padding:10mm; border:1px solid #dfe5df; border-radius:4px; }
+			.ticket-event { margin-bottom:8mm; }
+			.ticket h3 { font-size:26px; overflow-wrap:anywhere; }
+			.qr-wrap { width:54mm; height:54mm; margin:9mm auto 6mm; padding:3mm; border-color:#dfe5df; }
+			.qr-wrap canvas,.qr-wrap img { width:46mm!important; height:46mm!important; max-width:none; }
+			.ticket-code { font-size:16px; letter-spacing:1px; overflow-wrap:anywhere; }
+		}
 	</style>
 </head>
 <body>
@@ -206,14 +222,15 @@
 			function showModal(html){byId('modal').innerHTML=html;byId('modalBackdrop').classList.add('open');byId('modalBackdrop').setAttribute('aria-hidden','false');byId('modal').querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',closeModal));}
 			function closeModal(){byId('modalBackdrop').classList.remove('open');byId('modalBackdrop').setAttribute('aria-hidden','true');}
 			function openRegistration(){
-				showModal(`<div class="modal-head"><div><h2>Nova inscrição</h2><p>Os dados ficam associados a um bilhete QR único.</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body"><form id="registrationForm"><div class="form-grid"><div class="field full"><label for="regName">Nome completo *</label><input id="regName" name="name" required maxlength="90" placeholder="Nome do participante"></div><div class="field full"><label for="regEmail">E-mail *</label><input id="regEmail" name="email" type="email" required maxlength="120" placeholder="nome@exemplo.pt"></div><div class="field"><label for="regPhone">Telemóvel</label><input id="regPhone" name="phone" type="tel" maxlength="24" placeholder="912 345 678"></div></div><div class="form-actions"><button class="button" data-close type="button">Cancelar</button><button class="button primary" type="submit">Criar inscrição</button></div></form></div>`);
-				byId('registrationForm').addEventListener('submit',event=>{event.preventDefault();if(state.attendees.length>=state.capacity){toast('A lotação máxima de inscrições foi atingida.');return;}const data=new FormData(event.currentTarget),email=String(data.get('email')).trim();if(state.attendees.some(person=>person.email.toLowerCase()===email.toLowerCase())){toast('Já existe uma inscrição com este e-mail.');return;}const person={id:crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`,name:String(data.get('name')).trim(),email,phone:String(data.get('phone')||'').trim(),ticket:generateTicket(),createdAt:new Date().toISOString(),checkedInAt:null};state.attendees.push(person);save();render();openTicket(person.id,true);});byId('regName').focus();
+				showModal(`<div class="modal-head"><div><h2>Nova inscrição</h2><p>Os dados ficam associados a um bilhete QR único.</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body"><form id="registrationForm"><div class="form-grid"><div class="field full"><label for="regName">Nome completo *</label><input id="regName" name="name" required maxlength="90" placeholder="Nome do participante"></div><div class="field full"><label for="regEmail">E-mail *</label><input id="regEmail" name="email" type="email" required maxlength="120" placeholder="nome@exemplo.pt"></div><div class="field"><label for="regPhone">Telemóvel</label><input id="regPhone" name="phone" type="tel" maxlength="24" placeholder="912 345 678"></div></div><label class="print-option"><input id="printAfterRegistration" type="checkbox"><span>Imprimir o bilhete após a inscrição</span></label><div class="form-actions"><button class="button" data-close type="button">Cancelar</button><button class="button primary" type="submit">Criar inscrição</button></div></form></div>`);
+				byId('registrationForm').addEventListener('submit',event=>{event.preventDefault();if(state.attendees.length>=state.capacity){toast('A lotação máxima de inscrições foi atingida.');return;}const data=new FormData(event.currentTarget),email=String(data.get('email')).trim(),printAfterRegistration=byId('printAfterRegistration').checked;if(state.attendees.some(person=>person.email.toLowerCase()===email.toLowerCase())){toast('Já existe uma inscrição com este e-mail.');return;}const person={id:crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`,name:String(data.get('name')).trim(),email,phone:String(data.get('phone')||'').trim(),ticket:generateTicket(),createdAt:new Date().toISOString(),checkedInAt:null};state.attendees.push(person);save();render();openTicket(person.id,true);if(printAfterRegistration)window.print();});byId('regName').focus();
 			}
 			function generateTicket(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let code;do{code='ENT-'+Array.from({length:6},()=>chars[Math.floor(Math.random()*chars.length)]).join('');}while(state.attendees.some(person=>person.ticket===code));return code;}
 			function openTicket(id,created=false){
 				const person=state.attendees.find(item=>item.id===id);if(!person)return;
-				showModal(`<div class="modal-head"><div><h2>${created?'Inscrição confirmada':'Bilhete digital'}</h2><p>${created?'O bilhete já está pronto para partilhar.':'Apresenta este código à entrada do evento.'}</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body ticket"><div class="ticket-event">${esc(state.eventName)}</div><h3>${esc(person.name)}</h3><p class="ticket-email">${esc(person.email)}</p><div class="qr-wrap" id="qrCode" aria-label="Código QR do bilhete"></div><div class="ticket-code">${esc(person.ticket)}</div><div class="ticket-actions"><button class="button" id="downloadTicket" type="button">↓ Descarregar QR</button><button class="button primary" data-close type="button">Concluído</button></div></div>`);
+				showModal(`<div class="modal-head"><div><h2>${created?'Inscrição confirmada':'Bilhete digital'}</h2><p>${created?'O bilhete já está pronto para partilhar.':'Apresenta este código à entrada do evento.'}</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body ticket"><div class="ticket-event">${esc(state.eventName)}</div><h3>${esc(person.name)}</h3><p class="ticket-email">${esc(person.email)}</p><div class="qr-wrap" id="qrCode" aria-label="Código QR do bilhete"></div><div class="ticket-code">${esc(person.ticket)}</div><div class="ticket-actions"><button class="button" id="downloadTicket" type="button">↓ Descarregar QR</button><button class="button primary" id="printTicket" type="button">Imprimir bilhete</button><button class="button" data-close type="button">Concluído</button></div></div>`);
 				const qr=byId('qrCode');if(window.QRCode)new QRCode(qr,{text:person.ticket,width:164,height:164,colorDark:'#183c31',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});else qr.innerHTML=`<div style="font-size:11px;color:#77827c;text-align:center">QR indisponível<br>Bilhete ${esc(person.ticket)}</div>`;
+				byId('printTicket').addEventListener('click',()=>window.print());
 				byId('downloadTicket').addEventListener('click',()=>{const canvas=qr.querySelector('canvas'),image=qr.querySelector('img'),link=document.createElement('a');link.href=canvas?canvas.toDataURL('image/png'):image?.src||'';link.download=`${person.ticket}.png`;if(!link.href){toast('Não foi possível gerar a imagem do QR.');return;}link.click();});
 			}
 			function validateTicket(rawCode){
