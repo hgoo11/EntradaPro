@@ -1,34 +1,73 @@
 		(() => {
 			const STORAGE_KEY = 'entrada-pro-v1';
-			const defaults = {
-				eventName:'Encontro de Outono', eventDate:'2026-10-24', eventTime:'18:00', capacity:180, eventImage:'assets/encontro-outono.svg',
-				attendees:[
-					{id:'a1',name:'Beatriz Costa',email:'beatriz.costa@email.pt',phone:'912 345 678',ticket:'ENT-84K2PX',createdAt:'2026-10-14T10:22:00',checkedInAt:null},
-					{id:'a2',name:'Miguel Ferreira',email:'miguel.ferreira@email.pt',phone:'934 556 781',ticket:'ENT-29LMQ7',createdAt:'2026-10-14T11:08:00',checkedInAt:'2026-10-16T17:42:00'},
-					{id:'a3',name:'Inês Martins',email:'ines.martins@email.pt',phone:'917 224 309',ticket:'ENT-6NW3RT',createdAt:'2026-10-15T09:16:00',checkedInAt:'2026-10-16T17:56:00'},
-					{id:'a4',name:'Rafael Oliveira',email:'rafael.oliveira@email.pt',phone:'965 802 417',ticket:'ENT-5D7JXA',createdAt:'2026-10-15T14:35:00',checkedInAt:null},
-					{id:'a5',name:'Sofia Rodrigues',email:'sofia.rodrigues@email.pt',phone:'919 430 288',ticket:'ENT-3CQ8VB',createdAt:'2026-10-16T08:54:00',checkedInAt:null},
-					{id:'a6',name:'Tiago Sousa',email:'tiago.sousa@email.pt',phone:'961 785 036',ticket:'ENT-7PJ4MK',createdAt:'2026-10-16T09:31:00',checkedInAt:null}
-				]
-			};
-			let state;
-			try { state=JSON.parse(localStorage.getItem(STORAGE_KEY))||defaults; } catch { state=defaults; }
-			if (!Array.isArray(state.attendees)) state=defaults;
-			let currentPage='dashboard', scanner=null, toastTimer;
+			const DEFAULT_IMAGE = 'assets/encontro-outono.svg';
+			const IMAGE_BUCKET = 'event-images';
+			const DEMO_TICKETS = new Set(['ENT-84K2PX','ENT-29LMQ7','ENT-6NW3RT','ENT-5D7JXA','ENT-3CQ8VB','ENT-7PJ4MK']);
+			const config = window.ENTRADAPRO_SUPABASE;
 			const content=document.getElementById('content'), byId=id=>document.getElementById(id);
+			if(!config||!window.supabase?.createClient){content.innerHTML='<section class="auth-card"><h1>Supabase indisponível</h1><p class="subtitle">Verifica a ligação à internet e atualiza a página.</p></section>';return;}
+			const supabaseClient = window.supabase.createClient(config.url, config.publishableKey);
+			let state = {eventName:'',eventDate:new Date().toISOString().slice(0,10),eventTime:'18:00',capacity:180,eventImage:DEFAULT_IMAGE,imagePath:null,attendees:[]};
+			let currentPage='dashboard', scanner=null, toastTimer, currentUser=null, currentEventId=null, authMode='login', authMessage='';
 			const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 			const initials=name=>String(name||'?').split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();
 			const checked=()=>state.attendees.filter(person=>person.checkedInAt).length;
 			const occupancy=()=>state.capacity>0?Math.min(100,Math.round(checked()/state.capacity*100)):0;
-			const save=()=>{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));updateSidebar();};
+			const save=()=>updateSidebar();
 			const formatDate=value=>new Intl.DateTimeFormat('pt-PT',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(value));
 			const formatTime=value=>new Intl.DateTimeFormat('pt-PT',{hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 			const relativeDate=value=>{const minutes=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/60000));if(minutes<1)return'agora mesmo';if(minutes<60)return`há ${minutes} min`;const hours=Math.floor(minutes/60);if(hours<24)return`há ${hours} h`;return formatDate(value);};
 			const sortedPeople=()=>[...state.attendees].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-			function updateSidebar(){byId('sidebarEventName').textContent=state.eventName;byId('sidebarEventMeta').textContent=`${formatDate(state.eventDate)} · ${state.eventTime}`;byId('navCount').textContent=state.attendees.length;byId('sideCapacity').textContent=`${occupancy()}%`;byId('sideBar').style.width=`${occupancy()}%`;}
+			function mapAttendee(row){return{id:row.id,name:row.full_name,email:row.email,phone:row.phone||'',ticket:row.ticket_code,createdAt:row.created_at,checkedInAt:row.checked_in_at};}
+			function updateSidebar(){if(!currentEventId)return;byId('sidebarEventName').textContent=state.eventName;byId('sidebarEventMeta').textContent=`${formatDate(state.eventDate)} · ${state.eventTime}`;byId('navCount').textContent=state.attendees.length;byId('sideCapacity').textContent=`${occupancy()}%`;byId('sideBar').style.width=`${occupancy()}%`;byId('userName').textContent=currentUser?.email?.split('@')[0]||'Organizador';byId('userEmail').textContent=currentUser?.email||'';byId('userAvatar').textContent=initials(currentUser?.email||'EP');}
 			function toast(message){const node=byId('toast');node.textContent=message;node.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('show'),2800);}
 			function setPage(page){if(scanner)stopScanner();currentPage=page;document.querySelectorAll('.nav button').forEach(button=>button.classList.toggle('active',button.dataset.page===page));byId('crumbPage').textContent=({dashboard:'Visão geral',participants:'Participantes',checkin:'Check-in',reports:'Relatórios'})[page];render();}
-			function render(){if(currentPage==='dashboard')renderDashboard();if(currentPage==='participants')renderParticipants();if(currentPage==='checkin')renderCheckin();if(currentPage==='reports')renderReports();}
+			function render(){if(!currentUser){renderAuthPage();return;}if(!currentEventId){content.innerHTML='<div class="auth-card"><p class="subtitle">A carregar os dados do Supabase…</p></div>';return;}if(currentPage==='dashboard')renderDashboard();if(currentPage==='participants')renderParticipants();if(currentPage==='checkin')renderCheckin();if(currentPage==='reports')renderReports();}
+			async function signedImage(path){if(!path)return DEFAULT_IMAGE;const {data,error}=await supabaseClient.storage.from(IMAGE_BUCKET).createSignedUrl(path,604800);if(error)throw error;return data.signedUrl;}
+			async function fetchAttendees(eventId){const {data,error}=await supabaseClient.from('attendees').select('*').eq('event_id',eventId).order('created_at',{ascending:false});if(error)throw error;return data.map(mapAttendee);}
+			async function loadAppData(user){
+				currentUser=user;currentEventId=null;document.body.classList.remove('auth-mode');content.innerHTML='<div class="auth-card"><p class="subtitle">A carregar os dados do Supabase…</p></div>';
+				let {data:event,error}=await supabaseClient.from('events').select('*').eq('owner_id',user.id).order('created_at',{ascending:true}).limit(1).maybeSingle();
+				if(error)throw error;
+				if(!event){
+					let legacy=null;const legacyRaw=localStorage.getItem(STORAGE_KEY);
+					if(legacyRaw){try{legacy=JSON.parse(legacyRaw);}catch{throw new Error('Os dados locais antigos estão inválidos. Não foram apagados.');}}
+					const {data:created,error:createError}=await supabaseClient.from('events').insert({owner_id:user.id,name:legacy?.eventName||'Encontro de Outono',event_date:legacy?.eventDate||new Date().toISOString().slice(0,10),event_time:legacy?.eventTime||'18:00',capacity:Number(legacy?.capacity)||180}).select().single();
+					if(createError)throw createError;
+					event=created;
+					try{
+						if(Array.isArray(legacy?.attendees)&&legacy.attendees.length){
+							const rows=legacy.attendees.filter(person=>!DEMO_TICKETS.has(person.ticket||person.ticket_code)).map(person=>({event_id:event.id,full_name:String(person.name||person.full_name||'').trim(),email:String(person.email||'').trim(),phone:person.phone||null,ticket_code:person.ticket||person.ticket_code,created_at:person.createdAt||person.created_at||new Date().toISOString(),checked_in_at:person.checkedInAt||person.checked_in_at||null}));
+							const {error:attendeeError}=await supabaseClient.from('attendees').insert(rows);
+							if(attendeeError)throw attendeeError;
+						}
+						if(legacy?.eventImage?.startsWith('data:image/')){
+							const imageBlob=await fetch(legacy.eventImage).then(response=>response.blob());
+							const imagePath=`${user.id}/${event.id}/${crypto.randomUUID()}`;
+							const {error:uploadError}=await supabaseClient.storage.from(IMAGE_BUCKET).upload(imagePath,imageBlob,{contentType:imageBlob.type,upsert:false});
+							if(uploadError)throw uploadError;
+							const {error:imageError}=await supabaseClient.from('events').update({image_url:imagePath}).eq('id',event.id);
+							if(imageError){await supabaseClient.storage.from(IMAGE_BUCKET).remove([imagePath]);throw imageError;}
+							event.image_url=imagePath;
+						}
+						if(legacyRaw)localStorage.removeItem(STORAGE_KEY);
+					}catch(migrationError){
+						await supabaseClient.from('events').delete().eq('id',event.id);
+						throw new Error(`Não foi possível migrar os dados locais: ${migrationError.message}`);
+					}
+				}
+				currentEventId=event.id;
+				state={eventName:event.name,eventDate:event.event_date,eventTime:String(event.event_time).slice(0,5),capacity:event.capacity,eventImage:await signedImage(event.image_url),imagePath:event.image_url,attendees:await fetchAttendees(event.id)};
+				updateSidebar();render();
+			}
+			function showBackendError(error){currentEventId=null;content.innerHTML=`<section class="auth-card"><p class="eyebrow">Ligação ao Supabase</p><h1>Não foi possível carregar os dados</h1><p class="subtitle">${esc(error?.message||'Ocorreu um erro inesperado.')}</p><button class="button primary" id="retryConnection" type="button">Tentar novamente</button></section>`;byId('retryConnection').addEventListener('click',()=>currentUser?loadAppData(currentUser).catch(showBackendError):renderAuthPage());}
+			async function handleSession(session){if(!session){currentUser=null;currentEventId=null;state.attendees=[];document.body.classList.add('auth-mode');renderAuthPage();return;}try{await loadAppData(session.user);}catch(error){showBackendError(error);}}
+			function renderAuthPage(){
+				document.body.classList.add('auth-mode');
+				content.innerHTML=`<section class="auth-card"><div class="brand auth-brand"><span class="brand-mark">E</span><span>entrada<small>GESTÃO DE EVENTOS</small></span></div><p class="eyebrow">Acesso seguro</p><h1>${authMode==='login'?'Entrar no EntradaPro':'Criar conta'}</h1><p class="subtitle">${authMode==='login'?'Inicia sessão para gerir os teus eventos.':'Regista uma conta de organizador para começar.'}</p><form id="authForm" class="auth-form"><label class="field"><span>E-mail</span><input id="authEmail" type="email" autocomplete="email" required maxlength="254" placeholder="nome@exemplo.pt"></label><label class="field"><span>Palavra-passe</span><input id="authPassword" type="password" autocomplete="${authMode==='login'?'current-password':'new-password'}" required minlength="8" placeholder="Mínimo 8 caracteres"></label><p class="auth-message" id="authMessage" role="status">${esc(authMessage)}</p><button class="button primary auth-submit" type="submit">${authMode==='login'?'Entrar':'Criar conta'}</button></form><button class="text-button auth-toggle" id="authToggle" type="button">${authMode==='login'?'Ainda não tens conta? Criar conta':'Já tens conta? Entrar'}</button></section>`;
+				byId('authToggle').addEventListener('click',()=>{authMode=authMode==='login'?'signup':'login';authMessage='';renderAuthPage();});
+				byId('authForm').addEventListener('submit',async event=>{event.preventDefault();const button=byId('authForm').querySelector('[type=submit]');button.disabled=true;byId('authMessage').textContent='A validar…';const email=byId('authEmail').value.trim(),password=byId('authPassword').value;try{const result=authMode==='login'?await supabaseClient.auth.signInWithPassword({email,password}):await supabaseClient.auth.signUp({email,password});if(result.error)throw result.error;if(result.data.session){authMessage='';await handleSession(result.data.session);}else{authMessage='Conta criada. Confirma o teu e-mail e depois inicia sessão.';authMode='login';renderAuthPage();}}catch(error){byId('authMessage').textContent=error.message||'Não foi possível autenticar.';button.disabled=false;}});
+			}
 			function personRows(people){if(!people.length)return'<tr><td colspan="5"><div class="empty"><strong>Sem participantes por agora</strong>As novas inscrições vão aparecer aqui.</div></td></tr>';return people.map(person=>`<tr><td><div class="person"><span class="activity-avatar">${esc(initials(person.name))}</span><span><strong>${esc(person.name)}</strong><small>${esc(person.email)}</small></span></div></td><td><span class="status ${person.checkedInAt?'arrived':''}">${person.checkedInAt?'Presente':'Inscrito'}</span></td><td>${esc(person.ticket)}</td><td>${formatDate(person.createdAt)}</td><td><div class="row-actions"><button class="text-button" data-ticket="${esc(person.id)}" type="button">Ver / imprimir</button>${!person.checkedInAt?`<button class="text-button" data-checkin="${esc(person.id)}" type="button">Entrada</button>`:''}</div></td></tr>`).join('');}
 			function renderDashboard(){
 				const latest=sortedPeople().slice(0,4);
@@ -60,7 +99,7 @@
 			function closeModal(){byId('modalBackdrop').classList.remove('open');byId('modalBackdrop').setAttribute('aria-hidden','true');}
 			function openRegistration(){
 				showModal(`<div class="modal-head"><div><h2>Nova inscrição</h2><p>Os dados ficam associados a um bilhete QR único.</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body"><form id="registrationForm"><div class="form-grid"><div class="field full"><label for="regName">Nome completo *</label><input id="regName" name="name" required maxlength="90" placeholder="Nome do participante"></div><div class="field full"><label for="regEmail">E-mail *</label><input id="regEmail" name="email" type="email" required maxlength="120" placeholder="nome@exemplo.pt"></div><div class="field"><label for="regPhone">Telemóvel</label><input id="regPhone" name="phone" type="tel" maxlength="24" placeholder="912 345 678"></div></div><label class="print-option"><input id="printAfterRegistration" type="checkbox"><span>Imprimir o bilhete após a inscrição</span></label><div class="form-actions"><button class="button" data-close type="button">Cancelar</button><button class="button primary" type="submit">Criar inscrição</button></div></form></div>`);
-				byId('registrationForm').addEventListener('submit',event=>{event.preventDefault();if(state.attendees.length>=state.capacity){toast('A lotação máxima de inscrições foi atingida.');return;}const data=new FormData(event.currentTarget),email=String(data.get('email')).trim(),printAfterRegistration=byId('printAfterRegistration').checked;if(state.attendees.some(person=>person.email.toLowerCase()===email.toLowerCase())){toast('Já existe uma inscrição com este e-mail.');return;}const person={id:crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`,name:String(data.get('name')).trim(),email,phone:String(data.get('phone')||'').trim(),ticket:generateTicket(),createdAt:new Date().toISOString(),checkedInAt:null};state.attendees.push(person);save();render();openTicket(person.id,true);if(printAfterRegistration)byId('printTicket').click();});byId('regName').focus();
+				byId('registrationForm').addEventListener('submit',async event=>{event.preventDefault();const submit=event.currentTarget.querySelector('[type=submit]');submit.disabled=true;if(state.attendees.length>=state.capacity){toast('A lotação máxima de inscrições foi atingida.');submit.disabled=false;return;}const data=new FormData(event.currentTarget),email=String(data.get('email')).trim(),printAfterRegistration=byId('printAfterRegistration').checked;if(state.attendees.some(person=>person.email.toLowerCase()===email.toLowerCase())){toast('Já existe uma inscrição com este e-mail.');submit.disabled=false;return;}const row={event_id:currentEventId,full_name:String(data.get('name')).trim(),email,phone:String(data.get('phone')||'').trim()||null,ticket_code:generateTicket()};try{const {data:created,error}=await supabaseClient.from('attendees').insert(row).select().single();if(error)throw error;const person=mapAttendee(created);state.attendees.push(person);save();render();openTicket(person.id,true);if(printAfterRegistration)byId('printTicket').click();}catch(error){toast(error.code==='23505'?'Já existe uma inscrição com este e-mail ou bilhete.':`Não foi possível guardar a inscrição: ${error.message}`);submit.disabled=false;}});byId('regName').focus();
 			}
 			function generateTicket(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let code;do{code='ENT-'+Array.from({length:6},()=>chars[Math.floor(Math.random()*chars.length)]).join('');}while(state.attendees.some(person=>person.ticket===code));return code;}
 			function openTicket(id,created=false){
@@ -73,12 +112,12 @@
 				byId('printTicket').addEventListener('click',()=>{const background=byId('ticketBackground');if(background&&!background.complete){background.addEventListener('load',()=>window.print(),{once:true});background.addEventListener('error',()=>window.print(),{once:true});return;}window.print();});
 				byId('downloadTicket').addEventListener('click',()=>{const canvas=qr.querySelector('canvas'),image=qr.querySelector('img'),link=document.createElement('a');link.href=canvas?canvas.toDataURL('image/png'):image?.src||'';link.download=`${person.ticket}.png`;if(!link.href){toast('Não foi possível gerar a imagem do QR.');return;}link.click();});
 			}
-			function validateTicket(rawCode){
+			async function validateTicket(rawCode){
 				const code=String(rawCode||'').trim().toUpperCase();if(!code){showResult('Introduz um código','Escreve o código do bilhete para iniciar a validação.','error');return;}
 				const person=state.attendees.find(item=>item.ticket.toUpperCase()===code);if(!person){showResult('Bilhete não encontrado',`O código ${code} não corresponde a uma inscrição ativa.`,'error');toast('Bilhete inválido.');return;}
 				if(person.checkedInAt){showResult('Bilhete já utilizado',`${person.name} entrou às ${formatTime(person.checkedInAt)}. Cada bilhete permite uma única entrada.`,'error');toast('Este bilhete já foi validado.');return;}
 				if(checked()>=state.capacity){showResult('Lotação máxima atingida','Não é possível autorizar mais entradas neste evento.','error');toast('Lotação máxima atingida.');return;}
-				person.checkedInAt=new Date().toISOString();save();const count=checked();byId('checkinCount').textContent=`${count} presentes`;showResult('Entrada autorizada',`${person.name} · ${person.ticket}. ${count} ${count===1?'pessoa presente':'pessoas presentes'} no recinto.`,'success');byId('ticketInput').value='';toast(`Entrada confirmada: ${person.name}`);
+				const checkedInAt=new Date().toISOString();try{const {data,error}=await supabaseClient.from('attendees').update({checked_in_at:checkedInAt}).eq('id',person.id).is('checked_in_at',null).select().maybeSingle();if(error)throw error;if(!data){await fetchAttendees(currentEventId).then(people=>{state.attendees=people;save();});showResult('Bilhete já utilizado','Este bilhete foi validado noutro dispositivo.','error');toast('Este bilhete já foi validado.');return;}person.checkedInAt=data.checked_in_at;save();const count=checked();byId('checkinCount').textContent=`${count} presentes`;showResult('Entrada autorizada',`${person.name} · ${person.ticket}. ${count} ${count===1?'pessoa presente':'pessoas presentes'} no recinto.`,'success');byId('ticketInput').value='';toast(`Entrada confirmada: ${person.name}`);}catch(error){showResult('Falha ao validar bilhete',error.message,'error');toast(`Não foi possível gravar o check-in: ${error.message}`);}
 			}
 			function showResult(title,message,type){const result=byId('checkinResult');result.className=`result-box ${type}`;result.innerHTML=`<strong>${esc(title)}</strong><p>${esc(message)}</p>`;}
 			async function startScanner(){
@@ -88,12 +127,12 @@
 			}
 			async function stopScanner(){const active=scanner;scanner=null;if(active){try{if(active.isScanning)await active.stop();}catch{}try{active.clear();}catch{}}if(currentPage==='checkin'&&byId('reader')){byId('reader').hidden=true;byId('scannerPlaceholder').hidden=false;byId('startScanner').textContent='Ativar câmara';}}
 			function openEventSettings(){
-				const defaultImage='assets/encontro-outono.svg';
+				const defaultImage=DEFAULT_IMAGE;
 				showModal(`<div class="modal-head"><div><h2>Configurar evento</h2><p>Atualiza os dados e a lotação máxima.</p></div><button class="close-button" data-close type="button" aria-label="Fechar">×</button></div><div class="modal-body"><form id="eventForm"><div class="form-grid"><div class="field full"><label for="eventName">Nome do evento</label><input id="eventName" name="eventName" required maxlength="80" value="${esc(state.eventName)}"></div><div class="field"><label for="eventDate">Data</label><input id="eventDate" name="eventDate" type="date" required value="${esc(state.eventDate)}"></div><div class="field"><label for="eventTime">Hora</label><input id="eventTime" name="eventTime" type="time" required value="${esc(state.eventTime)}"></div><div class="field full"><label for="eventCapacity">Lotação máxima</label><input id="eventCapacity" name="capacity" type="number" min="${Math.max(1,checked())}" max="100000" required value="${state.capacity}"></div><div class="field full"><label for="eventImageFile">Imagem de fundo dos bilhetes</label><input id="eventImageFile" type="file" accept="image/*"><img class="event-image-preview" id="eventImagePreview" src="${esc(state.eventImage||defaultImage)}" alt="Pré-visualização do fundo atual"><button class="button small reset-event-image" id="resetEventImage" type="button">Repor ilustração original</button></div></div><div class="form-actions"><button class="button" data-close type="button">Cancelar</button><button class="button primary" type="submit">Guardar alterações</button></div></form></div>`);
-				let selectedImage=state.eventImage||defaultImage;
-				byId('eventImageFile').addEventListener('change',event=>{const file=event.currentTarget.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){toast('Seleciona um ficheiro de imagem.');event.currentTarget.value='';return;}if(file.size>2*1024*1024){toast('A imagem deve ter no máximo 2 MB.');event.currentTarget.value='';return;}const reader=new FileReader();reader.onload=()=>byId('eventImagePreview').src=String(reader.result);reader.onerror=()=>toast('Não foi possível carregar esta imagem.');reader.readAsDataURL(file);});
-				byId('resetEventImage').addEventListener('click',()=>{selectedImage=defaultImage;byId('eventImageFile').value='';byId('eventImagePreview').src=defaultImage;});
-				byId('eventForm').addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(event.currentTarget),capacity=Number(data.get('capacity')),imageFile=byId('eventImageFile').files?.[0];if(capacity<checked()){toast('A lotação não pode ser inferior às pessoas já presentes.');return;}if(imageFile){try{selectedImage=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(imageFile);});}catch{toast('Não foi possível guardar esta imagem.');return;}}state.eventName=String(data.get('eventName')).trim();state.eventDate=String(data.get('eventDate'));state.eventTime=String(data.get('eventTime'));state.capacity=capacity;state.eventImage=selectedImage;save();closeModal();render();toast('Evento atualizado.');});
+				let resetImage=false;
+				byId('eventImageFile').addEventListener('change',event=>{const file=event.currentTarget.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){toast('Seleciona um ficheiro de imagem.');event.currentTarget.value='';return;}if(file.size>2*1024*1024){toast('A imagem deve ter no máximo 2 MB.');event.currentTarget.value='';return;}resetImage=false;const reader=new FileReader();reader.onload=()=>byId('eventImagePreview').src=String(reader.result);reader.onerror=()=>toast('Não foi possível carregar esta imagem.');reader.readAsDataURL(file);});
+				byId('resetEventImage').addEventListener('click',()=>{resetImage=true;byId('eventImageFile').value='';byId('eventImagePreview').src=defaultImage;});
+				byId('eventForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,submit=form.querySelector('[type=submit]'),data=new FormData(form),capacity=Number(data.get('capacity')),imageFile=byId('eventImageFile').files?.[0];if(capacity<checked()){toast('A lotação não pode ser inferior às pessoas já presentes.');return;}submit.disabled=true;let nextImagePath=state.imagePath,uploadedPath=null;try{if(imageFile){uploadedPath=`${currentUser.id}/${currentEventId}/${crypto.randomUUID()}`;const {error:uploadError}=await supabaseClient.storage.from(IMAGE_BUCKET).upload(uploadedPath,imageFile,{contentType:imageFile.type,upsert:false});if(uploadError)throw uploadError;nextImagePath=uploadedPath;}else if(resetImage){nextImagePath=null;}const nextImage=await signedImage(nextImagePath);const changes={name:String(data.get('eventName')).trim(),event_date:String(data.get('eventDate')),event_time:String(data.get('eventTime')),capacity,image_url:nextImagePath};const {error}=await supabaseClient.from('events').update(changes).eq('id',currentEventId);if(error)throw error;const previousPath=state.imagePath;state.eventName=changes.name;state.eventDate=changes.event_date;state.eventTime=changes.event_time;state.capacity=capacity;state.imagePath=nextImagePath;state.eventImage=nextImage;save();closeModal();render();let cleanupError=null;if(previousPath&&previousPath!==nextImagePath){const result=await supabaseClient.storage.from(IMAGE_BUCKET).remove([previousPath]);cleanupError=result.error;}if(cleanupError)toast(`Evento guardado, mas não foi possível remover a imagem anterior: ${cleanupError.message}`);else toast('Evento atualizado.');}catch(error){if(uploadedPath)await supabaseClient.storage.from(IMAGE_BUCKET).remove([uploadedPath]);toast(`Não foi possível guardar o evento: ${error.message}`);submit.disabled=false;}});
 			}
 			function exportCsv(){
 				const rows=[['Nome','Email','Telemóvel','Código do bilhete','Estado','Data de inscrição','Data de entrada'],...sortedPeople().map(person=>[person.name,person.email,person.phone,person.ticket,person.checkedInAt?'Presente':'Inscrito',person.createdAt,person.checkedInAt||''])];
@@ -101,6 +140,9 @@
 			}
 			document.querySelectorAll('.nav button').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
 			byId('topRegister').addEventListener('click',openRegistration);byId('eventSwitch').addEventListener('click',openEventSettings);
+			byId('logoutButton').addEventListener('click',async()=>{const {error}=await supabaseClient.auth.signOut();if(error)toast(`Não foi possível terminar sessão: ${error.message}`);});
+			supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT')void handleSession(session);});
 			byId('modalBackdrop').addEventListener('click',event=>{if(event.target===byId('modalBackdrop'))closeModal();});document.addEventListener('keydown',event=>{if(event.key==='Escape')closeModal();});
-			byId('todayDate').textContent=new Intl.DateTimeFormat('pt-PT',{weekday:'short',day:'numeric',month:'long'}).format(new Date());updateSidebar();render();
+			byId('todayDate').textContent=new Intl.DateTimeFormat('pt-PT',{weekday:'short',day:'numeric',month:'long'}).format(new Date());
+			supabaseClient.auth.getSession().then(({data,error})=>{if(error)throw error;return handleSession(data.session);}).catch(showBackendError);
 		})();

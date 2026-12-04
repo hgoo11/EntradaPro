@@ -21,12 +21,14 @@
 				<button data-page="checkin"><span class="nav-icon">⌗</span>Check-in</button>
 				<button data-page="reports"><span class="nav-icon">▤</span>Relatórios</button>
 			</nav>
-			<div class="sidebar-bottom"><div class="capacity-mini"><div class="capacity-mini-head"><span>Lotação</span><strong id="sideCapacity">0%</strong></div><div class="track"><span id="sideBar"></span></div></div><div class="sidebar-foot"><span class="avatar">HA</span><span><strong>Hugo Almeida</strong><small>Organizador</small></span></div></div>
+			<div class="sidebar-bottom"><div class="capacity-mini"><div class="capacity-mini-head"><span>Lotação</span><strong id="sideCapacity">0%</strong></div><div class="track"><span id="sideBar"></span></div></div><div class="sidebar-foot"><span class="avatar" id="userAvatar">EP</span><span class="user-meta"><strong id="userName">Organizador</strong><small id="userEmail"></small></span><button class="logout-button" id="logoutButton" type="button">Sair</button></div></div>
 		</aside>
 		<main><header class="topbar"><div class="crumb"><span>Eventos</span>　/　<strong id="crumbPage">Visão geral</strong></div><div class="top-actions"><span class="date-chip" id="todayDate"></span><button class="button primary" id="topRegister" type="button"><span aria-hidden="true">＋</span><span class="button-label">Nova inscrição</span></button></div></header><div class="content" id="content"></div></main>
 	</div>
 	<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-hidden="true"><section class="modal" id="modal"></section></div>
 	<div class="toast" id="toast" role="status" aria-live="polite"></div>
+	<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+	<script src="js/supabase-config.js"></script>
 	<script src="js/app.js" defer></script>
 </body>
 </html>
