@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 850" role="img" aria-label="Ilustração de um parque no outono">
+	<defs>
+		<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f3eee1"/><stop offset="1" stop-color="#e8e4d3"/></linearGradient>
+		<linearGradient id="hill" x2="0" y2="1"><stop stop-color="#a9b08a"/><stop offset="1" stop-color="#687e62"/></linearGradient>
+		<g id="leaf"><path d="M0 0C-10-13-7-28 0-35 8-27 11-13 0 0Z"/><path d="M0-2 0-27" fill="none" stroke="#644a32" stroke-width="1.5" opacity=".55"/></g>
+	</defs>
+	<rect width="600" height="850" fill="url(#sky)"/>
+	<circle cx="450" cy="186" r="58" fill="#d5a35b" opacity=".72"/>
+	<path d="M0 480Q115 405 228 474T460 458Q530 430 600 463V850H0Z" fill="#c3c39f"/>
+	<path d="M0 552Q112 476 244 534T480 511Q550 488 600 510V850H0Z" fill="url(#hill)"/>
+	<path d="M270 850Q328 736 302 644T317 524Q350 493 388 499Q347 557 365 621T405 850Z" fill="#d3b986" opacity=".9"/>
+	<path d="M0 688Q140 635 270 686T600 660V850H0Z" fill="#697c5b" opacity=".72"/>
+	<g fill="#815039"><path d="M64 486Q76 365 59 243L86 236Q87 364 109 486Z"/><path d="M534 488Q515 362 539 233L563 241Q545 375 574 493Z"/></g>
+	<g opacity=".95">
+		<path d="M-24 292Q13 192 82 206Q145 170 183 252Q157 322 75 331Q9 343-24 292Z" fill="#9a6442"/>
+		<path d="M-20 247Q14 156 82 178Q133 141 173 216Q148 284 71 292Q13 302-20 247Z" fill="#b87842"/>
+		<path d="M-12 205Q20 118 82 143Q128 106 164 176Q140 237 73 250Q22 256-12 205Z" fill="#c38c46"/>
+		<path d="M428 248Q465 160 527 181Q578 143 620 222Q591 289 521 297Q461 305 428 248Z" fill="#9b6040"/>
+		<path d="M433 210Q464 126 527 150Q574 111 613 185Q586 247 521 258Q466 265 433 210Z" fill="#bd7c3e"/>
+		<path d="M439 175Q471 98 527 119Q568 85 604 153Q580 211 521 222Q471 227 439 175Z" fill="#d19a4d"/>
+	</g>
+	<g fill="#d6a64f" opacity=".9">
+		<use href="#leaf" transform="translate(53 183) rotate(-35) scale(1.05)"/><use href="#leaf" transform="translate(105 173) rotate(25)"/>
+		<use href="#leaf" transform="translate(145 228) rotate(48) scale(.8)"/><use href="#leaf" transform="translate(25 274) rotate(-12) scale(.9)"/>
+		<use href="#leaf" transform="translate(551 158) rotate(35)"/><use href="#leaf" transform="translate(494 161) rotate(-28) scale(.9)"/>
+		<use href="#leaf" transform="translate(581 233) rotate(18) scale(1.05)"/><use href="#leaf" transform="translate(465 233) rotate(-40) scale(.8)"/>
+	</g>
+	<g fill="#874d39" opacity=".82"><use href="#leaf" transform="translate(92 313) rotate(42) scale(.8)"/><use href="#leaf" transform="translate(129 282) rotate(-35) scale(.7)"/><use href="#leaf" transform="translate(509 306) rotate(-42) scale(.78)"/><use href="#leaf" transform="translate(470 277) rotate(30) scale(.72)"/></g>
+	<g fill="#e1bd73" opacity=".8"><circle cx="221" cy="360" r="4"/><circle cx="380" cy="338" r="3"/><circle cx="163" cy="426" r="3"/><circle cx="444" cy="405" r="4"/><circle cx="112" cy="562" r="4"/><circle cx="492" cy="580" r="3"/></g>
+	<path d="M0 778Q137 744 271 781T600 765V850H0Z" fill="#526b50" opacity=".75"/>
+	<path d="M0 813Q158 780 300 815T600 801V850H0Z" fill="#425b49" opacity=".72"/>
+</svg>
